@@ -5,11 +5,19 @@
 #include "freertos/task.h"
 #include "unity.h"
 #include <mbedtls/base64.h>
+#include "esp_idf_version.h"
 #include "esp_log.h"
-#include "driver/i2c.h"
 #include "esp_timer.h"
 
 #include "esp_camera.h"
+
+// Match the SCCB driver selection in the camera component.
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && !CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY
+#define TEST_CAMERA_USE_NEW_I2C
+#include "driver/i2c_master.h"
+#else
+#include "driver/i2c.h"
+#endif
 
 #ifdef CONFIG_IDF_TARGET_ESP32
 #define BOARD_WROVER_KIT 1
@@ -109,10 +117,7 @@
 
 #endif
 
-#define I2C_MASTER_SCL_IO           4      /*!< GPIO number used for I2C master clock */
-#define I2C_MASTER_SDA_IO           5      /*!< GPIO number used for I2C master data  */
 #define I2C_MASTER_NUM              0      /*!< I2C master i2c port number, the number of i2c peripheral interfaces available will depend on the chip */
-#define I2C_MASTER_FREQ_HZ          100000 /*!< I2C master clock frequency */
 
 static const char *TAG = "test camera";
 
@@ -493,25 +498,6 @@ static void img_jpeg_decode_test(uint16_t pic_index, uint16_t lib_index)
     jpg_decode_test(lib_index, DECODE_RGB565, imgs[pic_index].buf, imgs[pic_index].length, imgs[pic_index].w, imgs[pic_index].h, 16);
 }
 
-/**
- * @brief i2c master initialization
- */
-static esp_err_t i2c_master_init(int i2c_port)
-{
-    i2c_config_t conf = {
-        .mode = I2C_MODE_MASTER,
-        .sda_io_num = I2C_MASTER_SDA_IO,
-        .scl_io_num = I2C_MASTER_SCL_IO,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = I2C_MASTER_FREQ_HZ,
-    };
-
-    i2c_param_config(i2c_port, &conf);
-
-    return i2c_driver_install(i2c_port, conf.mode, 0, 0, 0);
-}
-
 TEST_CASE("Conversions image 227x149 jpeg decode test", "[camera]")
 {
     img_jpeg_decode_test(0, 0);
@@ -557,9 +543,36 @@ TEST_CASE("Conversions bounded jpeg decode respects output size", "[camera]")
 
 TEST_CASE("Camera driver uses an i2c port initialized by other devices test", "[camera]")
 {
-    TEST_ESP_OK(i2c_master_init(I2C_MASTER_NUM));
+#ifdef TEST_CAMERA_USE_NEW_I2C
+    i2c_master_bus_handle_t bus_handle;
+    const i2c_master_bus_config_t bus_config = {
+        .i2c_port = I2C_MASTER_NUM,
+        .sda_io_num = SIOD_GPIO_NUM,
+        .scl_io_num = SIOC_GPIO_NUM,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .flags.enable_internal_pullup = true,
+    };
+    TEST_ESP_OK(i2c_new_master_bus(&bus_config, &bus_handle));
+#else
+    const i2c_config_t bus_config = {
+        .mode = I2C_MODE_MASTER,
+        .sda_io_num = SIOD_GPIO_NUM,
+        .scl_io_num = SIOC_GPIO_NUM,
+        .sda_pullup_en = GPIO_PULLUP_ENABLE,
+        .scl_pullup_en = GPIO_PULLUP_ENABLE,
+        .master.clk_speed = 100000,
+    };
+    TEST_ESP_OK(i2c_param_config(I2C_MASTER_NUM, &bus_config));
+    TEST_ESP_OK(i2c_driver_install(I2C_MASTER_NUM, I2C_MODE_MASTER, 0, 0, 0));
+#endif
+
     TEST_ESP_OK(init_camera(20000000, PIXFORMAT_JPEG, FRAMESIZE_QVGA, 2, -1, I2C_MASTER_NUM));
     vTaskDelay(500 / portTICK_RATE_MS);
     TEST_ESP_OK(esp_camera_deinit());
+
+#ifdef TEST_CAMERA_USE_NEW_I2C
+    TEST_ESP_OK(i2c_del_master_bus(bus_handle));
+#else
     TEST_ESP_OK(i2c_driver_delete(I2C_MASTER_NUM));
+#endif
 }
