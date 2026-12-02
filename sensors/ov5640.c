@@ -393,6 +393,14 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     aspect_ratio_t ratio = resolution[framesize].aspect_ratio;
     ratio_settings_t settings = ratio_table[ratio];
 
+    if (framesize == FRAMESIZE_5MP) {
+        // The 5 MP DVP window uses the full active image with smaller ISP margins.
+        settings.max_width = w;
+        settings.max_height = h;
+        settings.offset_x = 16;
+        settings.offset_y = 4;
+    }
+
     sensor->status.binning = (w <= (settings.max_width / 2) && h <= (settings.max_height / 2));
     sensor->status.scale = !((w == settings.max_width && h == settings.max_height)
         || (w == (settings.max_width / 2) && h == (settings.max_height / 2)));
