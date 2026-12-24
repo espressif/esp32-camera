@@ -199,6 +199,30 @@ static int reset(sensor_t *sensor)
     return ret;
 }
 
+//HTS helper function
+static int set_hts_for_2bpp(sensor_t *sensor, framesize_t framesize, pixformat_t pixformat)
+{
+    if (pixformat != PIXFORMAT_RGB565 && pixformat != PIXFORMAT_YUV422) {
+        return 0;
+    }
+    if (framesize < FRAMESIZE_HD) {
+        return 0;
+    }
+
+    uint16_t width = resolution[framesize].width; //2 PCLK cycles per pixel and 512 PCLK cycles for blanking, so HTS must be at least (width * 2) + 512
+    uint16_t min_hts = (width * 2) + 512;
+
+    uint16_t current_hts = ((uint16_t)read_reg(sensor->slv_addr, 0x380c) << 8) |(uint16_t)read_reg(sensor->slv_addr, 0x380d);
+
+    if (current_hts < min_hts) {
+        int ret = write_reg(sensor->slv_addr, 0x380c, (min_hts >> 8) & 0xFF);
+        ret |= write_reg(sensor->slv_addr, 0x380d, min_hts & 0xFF);
+        ESP_LOGI(TAG, "Adjusted HTS for 2BPP %ux%u: %u", resolution[framesize].width, resolution[framesize].height, min_hts);
+        return ret;
+    }
+    return 0;
+}
+
 static int set_pixformat(sensor_t *sensor, pixformat_t pixformat)
 {
     int ret = 0;
@@ -236,6 +260,10 @@ static int set_pixformat(sensor_t *sensor, pixformat_t pixformat)
         sensor->pixformat = pixformat;
         ESP_LOGD(TAG, "Set pixformat to: %u", pixformat);
     }
+
+    sensor->pixformat = pixformat;
+    ret |= set_hts_for_2bpp(sensor, sensor->status.framesize, sensor->pixformat); //Update HTS based on FRAMESIZE and PIXFORMAT
+
     return ret;
 }
 
@@ -380,6 +408,10 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     if (ret == 0) {
         ESP_LOGD(TAG, "Set framesize to: %ux%u", w, h);
     }
+
+    sensor->status.framesize = framesize;
+    ret |= set_hts_for_2bpp(sensor, framesize, sensor->pixformat);  //Update HTS based on FRAMESIZE and PIXFORMAT
+
     return ret;
 
 fail:
