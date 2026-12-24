@@ -212,13 +212,12 @@ static int set_hts_for_2bpp(sensor_t *sensor, framesize_t framesize, pixformat_t
     uint16_t width = resolution[framesize].width; //2 PCLK cycles per pixel and 512 PCLK cycles for blanking, so HTS must be at least (width * 2) + 512
     uint16_t min_hts = (width * 2) + 512;
 
-    uint16_t current_hts = ((uint16_t)read_reg(sensor->slv_addr, 0x380c) << 8) |
-    (uint16_t)read_reg(sensor->slv_addr, 0x380d);
+    uint16_t current_hts = ((uint16_t)read_reg(sensor->slv_addr, 0x380c) << 8) |(uint16_t)read_reg(sensor->slv_addr, 0x380d);
 
     if (current_hts < min_hts) {
         int ret = write_reg(sensor->slv_addr, 0x380c, (min_hts >> 8) & 0xFF);
         ret |= write_reg(sensor->slv_addr, 0x380d, min_hts & 0xFF);
-        ESP_LOGD(TAG, "Adjusted HTS for 2BPP %ux%u: %u -> %u", width, resolution[framesize].height, current_hts, min_hts);
+        ESP_LOGI(TAG, "Adjusted HTS for 2BPP %ux%u: %u", resolution[framesize].width, resolution[framesize].height, min_hts);
         return ret;
     }
     return 0;
