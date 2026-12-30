@@ -115,6 +115,15 @@ static inline void ll_cam_dma_desc_init(cam_dma_desc_t *desc, uint16_t size, uin
 #endif
 }
 
+static inline void ll_cam_dma_desc_clear_length(cam_dma_desc_t *desc)
+{
+#if CONFIG_IDF_TARGET_ESP32S31
+    desc->dw0.length = 0;
+#else
+    desc->length = 0;
+#endif
+}
+
 static inline uint32_t ll_cam_dma_desc_get_length(const cam_dma_desc_t *desc)
 {
 #if CONFIG_IDF_TARGET_ESP32S31
