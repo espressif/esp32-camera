@@ -237,6 +237,16 @@ static bool cam_get_next_frame(int * frame_pos)
 static bool cam_start_frame(int * frame_pos)
 {
     if (cam_get_next_frame(frame_pos)) {
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S31
+        if (cam_obj->psram_mode && !cam_obj->jpeg_mode) {
+            /* The DMA only updates the length of the descriptors it fills. Clear
+             * what the previous frame in this buffer left there, or the check at
+             * the end of the frame takes a truncated frame for a complete one. */
+            for (uint32_t i = 0; i < cam_obj->dma_node_cnt; i++) {
+                ll_cam_dma_desc_clear_length(&cam_obj->frames[*frame_pos].dma[i]);
+            }
+        }
+#endif
         if(ll_cam_start(cam_obj, *frame_pos)){
             // Vsync the frame manually
             ll_cam_do_vsync(cam_obj);
