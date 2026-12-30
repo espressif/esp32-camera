@@ -171,6 +171,30 @@ bool IRAM_ATTR ll_cam_stop(cam_obj_t *cam)
     return true;
 }
 
+/* The camera cannot wait: when the DMA does not get the data into PSRAM in time,
+ * the rest of the frame is lost. This is done for every frame because psram_mode
+ * is not known yet when ll_cam_dma_reset() runs for the first time. */
+static void ll_cam_dma_config_psram(cam_obj_t *cam)
+{
+    typeof(&GDMA.channel[0].in) in = &GDMA.channel[cam->dma_num].in;
+
+    in->conf0.indscr_burst_en = 1;
+    in->conf0.in_data_burst_en = 1;
+
+    /* Use the largest block (64, 32 or 16 bytes) the descriptor buffers are
+     * aligned to. The frame buffer itself is aligned to 64 bytes. */
+    if ((cam->dma_node_buffer_size % 64) == 0) {
+        in->conf1.in_ext_mem_bk_size = 2;
+    } else if ((cam->dma_node_buffer_size % 32) == 0) {
+        in->conf1.in_ext_mem_bk_size = 1;
+    } else {
+        in->conf1.in_ext_mem_bk_size = 0;
+    }
+
+    /* All channels have priority 0 by default */
+    in->pri.rx_pri = 1;
+}
+
 bool ll_cam_start(cam_obj_t *cam, int frame_pos)
 {
     LCD_CAM.cam_ctrl1.cam_start = 0;
@@ -192,6 +216,7 @@ bool ll_cam_start(cam_obj_t *cam, int frame_pos)
     if (!cam->psram_mode) {
         GDMA.channel[cam->dma_num].in.link.addr = ((uint32_t)&cam->dma[0]) & 0xfffff;
     } else {
+        ll_cam_dma_config_psram(cam);
         GDMA.channel[cam->dma_num].in.link.addr = ((uint32_t)&cam->frames[frame_pos].dma[0]) & 0xfffff;
     }
 
