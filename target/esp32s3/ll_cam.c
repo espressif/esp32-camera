@@ -480,7 +480,9 @@ void ll_cam_do_vsync(cam_obj_t *cam)
 
 uint8_t ll_cam_get_dma_align(cam_obj_t *cam)
 {
-    return 16 << GDMA.channel[cam->dma_num].in.conf1.in_ext_mem_bk_size;
+    /* Largest DMA block size, and the largest data cache line: invalidating the
+     * cache for a frame must not touch the data next to it. */
+    return 64;
 }
 
 static bool ll_cam_calc_rgb_dma(cam_obj_t *cam){
