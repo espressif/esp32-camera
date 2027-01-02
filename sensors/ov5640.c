@@ -379,6 +379,16 @@ static int set_image_options(sensor_t *sensor)
 }
 
 #if CONFIG_IDF_TARGET_ESP32S3
+//The analog settings depend on the readout mode. Without binning, the default values give a purple and green tint
+static int set_analog(sensor_t *sensor, bool binning)
+{
+    int ret = 0;
+    for (size_t i = 0; ret == 0 && i < sizeof(sensor_analog_regs) / sizeof(sensor_analog_regs[0]); i++) {
+        ret = write_reg(sensor->slv_addr, sensor_analog_regs[i][0], sensor_analog_regs[i][binning ? 1 : 2]);
+    }
+    return ret;
+}
+
 //The exposure can use the whole frame and has to match the flicker of lamps, so it depends on the clock
 static int set_exposure_limits(sensor_t *sensor, int sysclk)
 {
@@ -479,7 +489,10 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
 
     if (sensor->pixformat == PIXFORMAT_JPEG) {
 #if CONFIG_IDF_TARGET_ESP32S3
-        ret = set_jpeg_clock(sensor);
+        ret = set_analog(sensor, sensor->status.binning);
+        if (ret == 0) {
+            ret = set_jpeg_clock(sensor);
+        }
 #else
         //10MHz PCLK
         uint8_t sys_mul = 200;
