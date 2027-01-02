@@ -378,6 +378,62 @@ static int set_image_options(sensor_t *sensor)
     return ret;
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
+//The analog settings depend on the readout mode. Without binning, the default values give a purple and green tint
+static int set_analog(sensor_t *sensor, bool binning)
+{
+    int ret = 0;
+    for (size_t i = 0; ret == 0 && i < sizeof(sensor_analog_regs) / sizeof(sensor_analog_regs[0]); i++) {
+        ret = write_reg(sensor->slv_addr, sensor_analog_regs[i][0], sensor_analog_regs[i][binning ? 1 : 2]);
+    }
+    return ret;
+}
+
+//The exposure can use the whole frame and has to match the flicker of lamps, so it depends on the clock
+static int set_exposure_limits(sensor_t *sensor, int sysclk)
+{
+    int line_length = read_reg16(sensor->slv_addr, X_TOTAL_SIZE_H);
+    int max_lines = read_reg16(sensor->slv_addr, 0x380e) - 4;
+    if (line_length <= 0 || max_lines <= 0) {
+        return -1;
+    }
+    int step_50hz = sysclk / (line_length * 100);
+    int step_60hz = sysclk / (line_length * 120);
+    if (step_60hz == 0) {
+        return -1;
+    }
+    return write_reg16(sensor->slv_addr, 0x3a02, max_lines)//60Hz
+        || write_reg16(sensor->slv_addr, 0x3a0a, step_60hz)
+        || write_reg(sensor->slv_addr, 0x3a0d, max_lines / step_60hz)
+        || write_reg16(sensor->slv_addr, 0x3a14, max_lines)//50Hz
+        || write_reg16(sensor->slv_addr, 0x3a08, step_50hz)
+        || write_reg(sensor->slv_addr, 0x3a0e, max_lines / step_50hz);
+}
+
+static int set_jpeg_clock(sensor_t *sensor)
+{
+    //With XCLK = 20MHz, SYSCLK is 84MHz without binning and 60MHz with binning (wrong colors above), PCLK is SYSCLK / 4
+    const int max_sysclk_mhz = sensor->status.binning ? 60 : 84;
+    const int pre_div = 2;
+    int multiplier = max_sysclk_mhz;
+    if (sensor->xclk_freq_hz > 20000000) {
+        multiplier = max_sysclk_mhz * 20000000LL / sensor->xclk_freq_hz;
+    }
+    //The VCO of the PLL needs 500MHz to 1000MHz
+    int sys_div = 1;
+    while ((int64_t)sensor->xclk_freq_hz / pre_div * multiplier < 500000000 && multiplier * 2 <= 252) {
+        multiplier *= 2;
+        sys_div *= 2;
+    }
+    int ret = set_pll(sensor, false, multiplier, sys_div, pre_div, false, 2, true, 4);
+    if (ret == 0) {
+        //SYSCLK = VCO / sys_div * 2 / 5 (10 bit mode) / 4
+        ret = set_exposure_limits(sensor, (int64_t)sensor->xclk_freq_hz / pre_div * multiplier / sys_div / 10);
+    }
+    return ret;
+}
+#endif
+
 static int set_framesize(sensor_t *sensor, framesize_t framesize)
 {
     int ret = 0;
@@ -432,6 +488,12 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     }
 
     if (sensor->pixformat == PIXFORMAT_JPEG) {
+#if CONFIG_IDF_TARGET_ESP32S3
+        ret = set_analog(sensor, sensor->status.binning);
+        if (ret == 0) {
+            ret = set_jpeg_clock(sensor);
+        }
+#else
         //10MHz PCLK
         uint8_t sys_mul = 200;
         if(framesize < FRAMESIZE_QVGA || sensor->xclk_freq_hz == 16000000){
@@ -441,6 +503,7 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
         }
         ret = set_pll(sensor, false, sys_mul, 4, 2, false, 2, true, 4);
         //Set PLL: bypass: 0, multiplier: sys_mul, sys_div: 4, pre_div: 2, root_2x: 0, pclk_root_div: 2, pclk_manual: 1, pclk_div: 4
+#endif
     } else {
         //ret = set_pll(sensor, false, 8, 1, 1, false, 1, true, 4);
         if (framesize > FRAMESIZE_HVGA) {
