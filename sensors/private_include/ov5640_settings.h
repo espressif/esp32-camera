@@ -209,6 +209,7 @@ static const DRAM_ATTR uint16_t sensor_fmt_jpeg[][2] = {
     {0x3002, 0x00},//0x1c to 0x00 !!!
     {0x3006, 0xff},//0xc3 to 0xff !!!
     {0x471c, 0x50},//0xd0 to 0x50 !!!
+    {0x460b, 0x35},//0x37 to 0x35, otherwise every second frame is skipped without binning or with v-flip
     {REGLIST_TAIL, 0x00}, // tail
 };
 
