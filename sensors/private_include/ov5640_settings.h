@@ -100,6 +100,7 @@ static const DRAM_ATTR uint16_t sensor_default_regs[][2] = {
     //BLC
     {0x4001, 0x02},
     {0x4004, 0x02},
+    {0x4005, 0x1a},//update the black level with every frame, not only after a change of the gain
 
     //AWB
     {0x5180, 0xff},
